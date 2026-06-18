@@ -5,24 +5,35 @@ const { GoogleGenerativeAI } = require('@google/generative-ai')
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY)
 
 router.post('/', async (req, res) => {
-  const { transcript, subject, title } = req.body
+  const { transcript, subject, title, screenContent } = req.body
   if (!transcript) return res.status(400).json({ error: 'No transcript provided' })
 
   try {
     const model = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' })
+
+    const screenSection = screenContent && screenContent.length > 0
+      ? `\n\nSCREEN CONTENT CAPTURED DURING LECTURE:\n${screenContent.map((s, i) =>
+          `[Screen ${i+1}]: ${s.extractedText || ''} ${s.keyPoints?.join(', ') || ''} ${s.diagrams?.join(', ') || ''}`
+        ).join('\n')}`
+      : ''
+
     const prompt = `You are an expert study notes generator.
 
-Given this lecture transcript for subject "${subject}" topic "${title}", generate structured notes in JSON format.
+Generate structured notes combining BOTH what the teacher said AND what was shown on screen.
 
-Transcript:
+Subject: "${subject}" Topic: "${title}"
+
+TEACHER'S VOICE TRANSCRIPT:
 ${transcript}
+${screenSection}
 
-Return ONLY valid JSON in this exact format:
+Return ONLY valid JSON:
 {
   "strictNotes": [
     { "type": "definition", "text": "..." },
     { "type": "formula", "text": "..." },
-    { "type": "flagged", "text": "..." }
+    { "type": "flagged", "text": "..." },
+    { "type": "screen", "text": "from teacher's screen: ..." }
   ],
   "conceptNotes": [
     { "heading": "What it is", "body": "..." },
@@ -34,10 +45,10 @@ Return ONLY valid JSON in this exact format:
 }
 
 Rules:
-- strictNotes type must be one of: definition, formula, flagged
-- flagged = anything teacher emphasized as important or exam-worthy
-- conceptNotes must have all 5 headings
-- Return only JSON, no extra text`
+- Combine voice + screen content intelligently
+- type "screen" = content extracted from teacher's slides/board
+- flagged = exam important points from both voice and screen
+- Return only JSON`
 
     const result = await model.generateContent(prompt)
     const raw = result.response.text()
